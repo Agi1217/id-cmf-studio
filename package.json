@@ -1,0 +1,10 @@
+{
+  "name": "id-cmf-studio",
+  "version": "4.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Industrial Design AI CMF photorealistic rendering workstation powered by Gemini Image API and Vercel Serverless Functions.",
+  "engines": {
+    "node": ">=18.x"
+  }
+}
