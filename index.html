@@ -186,25 +186,25 @@
     <!-- CENTER VIEWPORT: Preview & QC -->
     <main class="flex-1 min-w-0 flex flex-col bg-[#0d1015] relative overflow-hidden">
       <!-- Viewport Mode Tabs -->
-      <div class="h-11 shrink-0 px-3 flex items-center justify-between border-b border-[#222a36] bg-[#10141a]">
-        <div class="flex items-center gap-1 bg-[#161b23] p-0.5 rounded-lg border border-[#27303d]">
+      <div class="min-h-11 shrink-0 px-3 py-1.5 flex items-center justify-between gap-2 border-b border-[#222a36] bg-[#10141a]">
+        <div class="flex items-center gap-1 bg-[#161b23] p-0.5 rounded-lg border border-[#27303d] shrink-0 overflow-x-auto">
           <button type="button" data-view="clay"
-            class="view-tab px-3 py-1 rounded-md text-[11px] font-semibold transition bg-cyan-500/20 text-cyan-200 border border-cyan-500/35">
+            class="view-tab whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-semibold transition bg-cyan-500/20 text-cyan-200 border border-cyan-500/35">
             原始灰模 (Clay)
           </button>
           <button type="button" data-view="colorId"
-            class="view-tab px-3 py-1 rounded-md text-[11px] font-semibold transition text-slate-400 hover:text-slate-200 border border-transparent">
+            class="view-tab whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-semibold transition text-slate-400 hover:text-slate-200 border border-transparent">
             Color ID 分區
           </button>
           <button type="button" data-view="compare"
-            class="view-tab px-3 py-1 rounded-md text-[11px] font-semibold transition text-slate-400 hover:text-slate-200 border border-transparent">
+            class="view-tab whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-semibold transition text-slate-400 hover:text-slate-200 border border-transparent">
             AI 渲染對比 (Before / After)
           </button>
         </div>
 
-        <div class="flex items-center gap-2 text-[11px] text-slate-400">
-          <span id="viewportHint" class="hidden sm:inline truncate max-w-[300px]">拖曳上傳雙圖，或點擊 Demo 快速體驗</span>
-          <span id="lockedRatioChip" class="hidden px-2 py-0.5 rounded font-mono text-[10px] bg-slate-800 text-cyan-300 border border-slate-700">16:9</span>
+        <div class="flex items-center gap-2 text-[11px] text-slate-400 min-w-0 justify-end">
+          <span id="viewportHint" class="hidden 2xl:inline truncate max-w-[260px]">拖曳上傳雙圖，或點擊 Demo 快速體驗</span>
+          <span id="lockedRatioChip" class="hidden whitespace-nowrap shrink-0 px-2 py-0.5 rounded font-mono text-[10px] bg-slate-800 text-cyan-300 border border-slate-700">16:9</span>
         </div>
       </div>
 
