@@ -552,8 +552,8 @@ function setActiveView(view) {
   document.querySelectorAll('.view-tab').forEach((btn) => {
     const active = btn.dataset.view === view;
     btn.className = active
-      ? 'view-tab px-3 py-1 rounded-md text-[11px] font-semibold transition bg-cyan-500/20 text-cyan-200 border border-cyan-500/35'
-      : 'view-tab px-3 py-1 rounded-md text-[11px] font-semibold transition text-slate-400 hover:text-slate-200 border border-transparent';
+      ? 'view-tab whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-semibold transition bg-cyan-500/20 text-cyan-200 border border-cyan-500/35'
+      : 'view-tab whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-semibold transition text-slate-400 hover:text-slate-200 border border-transparent';
   });
   renderViewport();
 }
