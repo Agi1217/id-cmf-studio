@@ -61,9 +61,10 @@
         <span id="activeModelLabel" class="truncate">gemini-nano-banana-3</span>
       </button>
 
-      <span id="connModePill" class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
-        團隊代理
-      </span>
+      <button id="connModePill" type="button" title="點擊切換連線模式（網頁版 Gemini / 個人 API Key / 團隊代理）"
+        class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-sky-500/15 text-sky-300 border border-sky-400/35 hover:brightness-110 transition cursor-pointer">
+        網頁版 Gemini
+      </button>
     </div>
 
     <div class="flex items-center gap-2 shrink-0">
@@ -270,12 +271,24 @@
           </div>
         </div>
 
-        <!-- Typed Error Banner (401 / 413 / API error) -->
+        <!-- Typed Error Banner (401 / 405 / 413 / API error) -->
         <div id="errorBanner" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-40 max-w-xl w-[92%] rounded-xl bg-red-950/95 border border-red-500/60 px-4 py-3 shadow-2xl flex items-start gap-3">
           <span class="text-red-400 text-base shrink-0">⚠️</span>
-          <div class="flex-1 min-w-0">
-            <p id="errorTitle" class="text-xs font-bold text-red-200">渲染失敗</p>
-            <p id="errorMessage" class="text-[11px] text-red-100/90 mt-0.5 leading-relaxed break-words"></p>
+          <div class="flex-1 min-w-0 space-y-2">
+            <div>
+              <p id="errorTitle" class="text-xs font-bold text-red-200">渲染失敗</p>
+              <p id="errorMessage" class="text-[11px] text-red-100/90 mt-0.5 leading-relaxed break-words"></p>
+            </div>
+            <div id="errorActions" class="hidden flex flex-wrap items-center gap-2">
+              <button id="btnErrSwitchGeminiWeb" type="button"
+                class="px-2.5 py-1 rounded-md text-[10.5px] font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 transition">
+                🌐 改用網頁版 Gemini 生圖（免 Key）
+              </button>
+              <button id="btnErrOpenSettings" type="button"
+                class="px-2.5 py-1 rounded-md text-[10.5px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 transition">
+                🔑 填入個人 API Key
+              </button>
+            </div>
           </div>
           <button id="btnCloseError" type="button" class="text-red-300 hover:text-white text-sm leading-none px-1">✕</button>
         </div>
@@ -590,29 +603,47 @@
 
         <!-- (B) Connection Mode -->
         <section class="space-y-2.5 pt-1 border-t border-[#242e3d]">
-          <h3 class="text-xs font-bold text-cyan-300">(B) API 連線模式</h3>
-          <div class="grid grid-cols-2 gap-2">
-            <label class="flex items-center gap-2 p-2.5 rounded-lg border border-[#303b4d] bg-[#171e28] cursor-pointer hover:border-cyan-400/50">
-              <input type="radio" name="connMode" value="proxy" checked class="accent-cyan-400" />
+          <h3 class="text-xs font-bold text-cyan-300">(B) 生圖與 API 連線模式</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <label class="flex items-start gap-2 p-2.5 rounded-lg border border-[#303b4d] bg-[#171e28] cursor-pointer hover:border-sky-400/60">
+              <input type="radio" name="connMode" value="gemini_web" class="accent-sky-400 mt-0.5" />
               <div class="leading-tight">
-                <p class="font-semibold text-white">團隊共用 Vercel 代理</p>
-                <p class="text-[10px] text-slate-400 font-mono">/api/generate</p>
+                <p class="font-semibold text-white">網頁版 Gemini</p>
+                <p class="text-[10px] text-sky-300 mt-0.5">免 Key · 登入帳號即用</p>
               </div>
             </label>
-            <label class="flex items-center gap-2 p-2.5 rounded-lg border border-[#303b4d] bg-[#171e28] cursor-pointer hover:border-cyan-400/50">
-              <input type="radio" name="connMode" value="direct" class="accent-cyan-400" />
+            <label class="flex items-start gap-2 p-2.5 rounded-lg border border-[#303b4d] bg-[#171e28] cursor-pointer hover:border-amber-400/60">
+              <input type="radio" name="connMode" value="direct" class="accent-amber-400 mt-0.5" />
               <div class="leading-tight">
                 <p class="font-semibold text-white">個人直連模式</p>
-                <p class="text-[10px] text-slate-400">僅存本機 API Key</p>
+                <p class="text-[10px] text-slate-400 mt-0.5">本機 API Key 自動生圖</p>
+              </div>
+            </label>
+            <label class="flex items-start gap-2 p-2.5 rounded-lg border border-[#303b4d] bg-[#171e28] cursor-pointer hover:border-emerald-400/60">
+              <input type="radio" name="connMode" value="proxy" class="accent-emerald-400 mt-0.5" />
+              <div class="leading-tight">
+                <p class="font-semibold text-white">團隊共用代理</p>
+                <p class="text-[10px] text-slate-400 font-mono mt-0.5">/api/generate</p>
               </div>
             </label>
           </div>
 
-          <div id="proxyAccessWrap" class="space-y-1">
-            <label class="block text-[11px] text-slate-300">團隊通行碼 (Access Code)</label>
-            <input id="setAccessCode" type="password" placeholder="輸入管理員提供的 TEAM_ACCESS_CODE"
-              class="w-full px-3 py-2 rounded-lg bg-[#0d1117] border border-[#323d4e] text-white text-xs focus:border-cyan-400 focus:outline-none" />
-            <p class="text-[10px] text-slate-500">金鑰隱藏於 Vercel 後端環境變數 GEMINI_API_KEY，前端不暴露明碼。</p>
+          <div id="geminiWebInfoWrap" class="hidden rounded-lg bg-sky-500/10 border border-sky-400/35 p-2.5 text-[10.5px] text-sky-100 leading-relaxed">
+            <strong>適用 GitHub Pages 等純靜態網址：</strong>點擊「開始渲染」會自動準備參考圖與結構化提示詞，並開啟 <span class="font-mono text-sky-200">gemini.google.com</span>；登入您的 Google 帳號貼上生圖後，直接按 <kbd class="px-1 py-0.5 rounded bg-black/50 border border-sky-400/40 font-mono">Ctrl+V</kbd> 貼回本工作站即可自動對比與合成規格底欄。
+          </div>
+
+          <div id="proxyAccessWrap" class="space-y-2">
+            <div class="space-y-1">
+              <label class="block text-[11px] text-slate-300">團隊通行碼 (Access Code)</label>
+              <input id="setAccessCode" type="password" placeholder="輸入管理員提供的 TEAM_ACCESS_CODE"
+                class="w-full px-3 py-2 rounded-lg bg-[#0d1117] border border-[#323d4e] text-white text-xs focus:border-cyan-400 focus:outline-none" />
+            </div>
+            <div class="space-y-1">
+              <label class="block text-[11px] text-slate-300">代理端點網址（選填，預設同網域 <code class="text-cyan-300">/api/generate</code>）</label>
+              <input id="setProxyUrl" type="url" placeholder="https://your-app.vercel.app/api/generate"
+                class="w-full px-3 py-2 rounded-lg bg-[#0d1117] border border-[#323d4e] text-white font-mono text-xs focus:border-cyan-400 focus:outline-none" />
+              <p class="text-[10px] text-slate-500">若本頁面架設於 GitHub Pages，請改用「網頁版 Gemini」或填入已部署的 Vercel 代理完整網址。</p>
+            </div>
           </div>
 
           <div id="directKeyWrap" class="hidden space-y-1">
@@ -658,6 +689,75 @@
       <div class="px-5 py-3 border-t border-[#26303f] flex items-center justify-end gap-2">
         <button type="button" data-close-modal="settingsModal" class="px-4 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200">取消</button>
         <button id="btnSaveSettings" type="button" class="px-4 py-1.5 rounded-md text-xs font-bold bg-cyan-500 hover:bg-cyan-400 text-slate-950">儲存設定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: GEMINI WEB DIRECT WORKFLOW ==================== -->
+  <div id="geminiWebModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="modal-panel w-full max-w-3xl max-h-[92vh] rounded-xl bg-[#131820] border border-sky-500/40 shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-[#26303f] flex items-center justify-between bg-[#101620]">
+        <div>
+          <h2 class="text-sm font-bold text-white flex items-center gap-2">
+            <span>🌐 網頁版 Gemini 生圖工作台</span>
+            <span id="gwModeBadge" class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-500/20 text-sky-200 border border-sky-400/35">免 API Key · 登入 Gemini 即用</span>
+          </h2>
+          <p class="text-[11px] text-slate-400 mt-0.5">受瀏覽器跨網域安全政策 (CORS) 限制，網頁無法在背景直讀您的 Google 登入狀態；透過下列 3 步驟即可 10 秒完成生圖與自動對比</p>
+        </div>
+        <button type="button" data-close-modal="geminiWebModal" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+        <!-- Step 1: Reference images -->
+        <section class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-bold text-cyan-300">步驟 1｜複製或下載參考圖（依序貼上 / 上傳至 Gemini 對話框）</h3>
+            <button id="btnGwDownloadAllRefs" type="button"
+              class="px-2.5 py-1 rounded-md text-[10.5px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 transition">
+              📦 打包下載全部參考圖 (.zip)
+            </button>
+          </div>
+          <div id="gwRefImagesGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+        </section>
+
+        <!-- Step 2: Prompt + Open Gemini Web -->
+        <section class="space-y-2 pt-2 border-t border-[#242e3d]">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <h3 class="text-xs font-bold text-cyan-300">步驟 2｜複製 CMF 提示詞並開啟網頁版 Gemini（請確認已登入 Google 帳號）</h3>
+            <div class="flex items-center gap-2">
+              <button id="btnGwCopyPrompt" type="button"
+                class="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 transition">
+                📋 僅複製提示詞
+              </button>
+              <button id="btnGwOpenGemini" type="button"
+                class="px-3.5 py-1.5 rounded-md text-[11px] font-bold bg-gradient-to-r from-sky-400 to-cyan-400 hover:from-sky-300 hover:to-cyan-300 text-slate-950 shadow-lg shadow-sky-500/20 transition">
+                🚀 複製提示詞並開啟 Gemini 網頁版
+              </button>
+            </div>
+          </div>
+          <textarea id="gwPromptText" rows="6"
+            class="w-full p-3 rounded-lg bg-[#0b0e13] border border-[#2a3444] font-mono text-[10.5px] leading-relaxed text-slate-200 focus:border-sky-400 focus:outline-none select-text"></textarea>
+        </section>
+
+        <!-- Step 3: Paste / Drop Result -->
+        <section class="space-y-2 pt-2 border-t border-[#242e3d]">
+          <h3 class="text-xs font-bold text-emerald-300">步驟 3｜將 Gemini 生成好的圖片貼回（Ctrl+V）或拖曳至此</h3>
+          <div id="gwResultDropzone"
+            class="rounded-xl border-2 border-dashed border-emerald-500/45 bg-emerald-500/5 hover:bg-emerald-500/10 hover:border-emerald-400 transition cursor-pointer p-5 text-center space-y-1.5">
+            <input id="gwResultFileInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+            <p class="text-2xl">📥</p>
+            <p class="text-xs font-bold text-emerald-200">直接按 <kbd class="px-1.5 py-0.5 rounded bg-black/60 border border-emerald-400/50 font-mono text-[11px]">Ctrl+V</kbd> 貼上圖片，或拖曳／點擊選擇生成結果</p>
+            <p class="text-[10.5px] text-slate-400">匯入後將自動切換至「Before / After 滑桿對比」、寫入歷史紀錄並支援底部 CMF 規格標籤列合成輸出</p>
+          </div>
+        </section>
+      </div>
+
+      <div class="px-5 py-3 border-t border-[#26303f] flex items-center justify-between gap-2 text-[10.5px] text-slate-400">
+        <span>提示：關閉此視窗後，在主畫面任意處按 <kbd class="px-1 rounded bg-slate-800 text-slate-200 font-mono">Ctrl+V</kbd> 也能直接匯入渲染圖</span>
+        <div class="flex gap-2">
+          <button id="btnGwSwitchDirect" type="button" class="px-3 py-1.5 rounded-md bg-[#1c232f] hover:bg-[#252f3f] text-amber-300 border border-amber-400/35 font-semibold">改用 API Key 自動直連</button>
+          <button type="button" data-close-modal="geminiWebModal" class="px-4 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-white font-semibold">關閉</button>
+        </div>
       </div>
     </div>
   </div>

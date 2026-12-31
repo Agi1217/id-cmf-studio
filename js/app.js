@@ -47,11 +47,17 @@ import {
 
 const SETTINGS_STORAGE_KEY = 'id_cmf_studio_settings_v4';
 
+function isStaticHost() {
+  const host = String(location.hostname || '').toLowerCase();
+  return host.endsWith('.github.io') || location.protocol === 'file:';
+}
+
 const DEFAULT_SETTINGS = {
   model: 'gemini-nano-banana-3',
   customModel: '',
-  connMode: 'proxy', // 'proxy' | 'direct'
+  connMode: isStaticHost() ? 'gemini_web' : 'proxy', // 'gemini_web' | 'direct' | 'proxy'
   accessCode: '',
+  proxyUrl: '',
   personalApiKey: '',
   logoDataUrl: '',
   projectCode: 'HP_OmniBook_Ultra_2027',
@@ -179,7 +185,12 @@ function loadSettings() {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw);
-    return { ...DEFAULT_SETTINGS, ...parsed };
+    const merged = { ...DEFAULT_SETTINGS, ...parsed };
+    // Auto-migrate visitors on static hosts (GitHub Pages) away from broken default '/api/generate'
+    if (isStaticHost() && merged.connMode === 'proxy' && !String(merged.proxyUrl || '').trim()) {
+      merged.connMode = 'gemini_web';
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -220,18 +231,22 @@ function syncHeaderBadges() {
   $('activeModelLabel').textContent = model;
   $('renderOverlayModel').textContent = model;
   const pill = $('connModePill');
-  if (appState.settings.connMode === 'direct') {
-    pill.textContent = '個人直連';
-    pill.className = 'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-400/35';
+  if (appState.settings.connMode === 'gemini_web') {
+    pill.textContent = '🌐 網頁版 Gemini';
+    pill.className = 'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-sky-500/15 text-sky-300 border border-sky-400/35 hover:brightness-110 transition cursor-pointer';
+  } else if (appState.settings.connMode === 'direct') {
+    pill.textContent = '🔑 個人直連';
+    pill.className = 'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-400/35 hover:brightness-110 transition cursor-pointer';
   } else {
-    pill.textContent = '團隊代理';
-    pill.className = 'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/30';
+    pill.textContent = '🏢 團隊代理';
+    pill.className = 'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 hover:brightness-110 transition cursor-pointer';
   }
 }
 
-function showErrorBanner(title, message) {
+function showErrorBanner(title, message, { showQuickSwitch = false } = {}) {
   $('errorTitle').textContent = title;
   $('errorMessage').textContent = message;
+  $('errorActions').classList.toggle('hidden', !showQuickSwitch);
   $('errorBanner').classList.remove('hidden');
 }
 
@@ -1164,6 +1179,220 @@ async function callDirectGemini({ model, apiKey, prompt, aspectRatio, resolution
   throw new Error(blockReason ? `模型拒絕生成 (${blockReason})` : `模型未回傳影像 (${finishReason || 'NO_IMAGE'})`);
 }
 
+// ==================== GEMINI WEB DIRECT BRIDGE ====================
+let activeGeminiWebRefs = [];
+let activeGeminiWebContext = null;
+
+function dataUrlToBlob(dataUrl) {
+  const m = String(dataUrl || '').match(/^data:([^;]+);base64,(.+)$/s);
+  if (!m) return null;
+  const mime = m[1];
+  const bin = atob(m[2]);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: mime });
+}
+
+async function copyImageDataUrlToClipboard(dataUrl, label) {
+  try {
+    if (!navigator.clipboard || typeof window.ClipboardItem === 'undefined') {
+      throw new Error('瀏覽器不支援直接複製圖片，請改用「下載」');
+    }
+    const blob = dataUrlToBlob(dataUrl);
+    if (!blob) throw new Error('圖片格式異常');
+    // Ensure PNG MIME for maximum clipboard compatibility across Chrome/Edge
+    let pngBlob = blob;
+    if (blob.type !== 'image/png') {
+      const img = await loadImageFromSource(dataUrl);
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth || img.width;
+      c.height = img.naturalHeight || img.height;
+      c.getContext('2d').drawImage(img, 0, 0);
+      pngBlob = await new Promise((resolve) => c.toBlob(resolve, 'image/png'));
+    }
+    await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': pngBlob })]);
+    showToast(`已複製「${label}」至剪貼簿！切換至 Gemini 按 Ctrl+V 即可貼上`, 'success');
+  } catch (err) {
+    showToast(`複製失敗：${err.message}（建議直接點擊下載按鈕）`, 'warn');
+  }
+}
+
+function applyRenderedResult({ dataUrl, mimeType = 'image/png', model, targetAspectRatio, localEdit = false, selectedPart = null }) {
+  if (!localEdit) {
+    appState.lockedAspectRatio = targetAspectRatio;
+  }
+
+  appState.currentRenderDataUrl = dataUrl;
+  appState.currentRenderMeta = {
+    model,
+    mimeType,
+    resolution: appState.resolution,
+    aspectRatio: targetAspectRatio,
+    backgroundMode: appState.backgroundMode,
+    isLocalEdit: localEdit,
+    createdAt: new Date().toISOString()
+  };
+
+  const historyItem = {
+    id: `hist_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+    imageDataUrl: dataUrl,
+    resolution: appState.resolution,
+    aspectRatio: targetAspectRatio,
+    backgroundMode: appState.backgroundMode,
+    model,
+    isLocalEdit: localEdit,
+    targetPartName: localEdit ? (selectedPart?.name || '') : '',
+    createdAt: new Date().toISOString(),
+    partsSnapshot: clonePartsSnapshot(),
+    selected: true
+  };
+  appState.history.unshift(historyItem);
+  appState.activeHistoryId = historyItem.id;
+
+  $('outputRatioBadge').textContent = `已鎖定 ${appState.lockedAspectRatio || targetAspectRatio}`;
+  renderHistoryStrip();
+  setActiveView('compare');
+  applyCompareSlider(50);
+  updateActionButtons();
+}
+
+async function handleImportRenderedFile(file) {
+  if (!file || !file.type.startsWith('image/')) {
+    showToast('請貼上或選擇有效的圖片檔（PNG / JPG / WebP）。', 'warn');
+    return;
+  }
+  try {
+    const dataUrl = await readFileAsDataUrl(file);
+    const ctx = activeGeminiWebContext || {
+      localEdit: false,
+      targetAspectRatio: getEffectiveAspectRatio(),
+      selectedPart: getSelectedPart()
+    };
+    applyRenderedResult({
+      dataUrl,
+      mimeType: file.type || 'image/png',
+      model: `${getEffectiveModel()} (Web)`,
+      targetAspectRatio: ctx.targetAspectRatio,
+      localEdit: ctx.localEdit,
+      selectedPart: ctx.selectedPart
+    });
+    $('geminiWebModal').classList.add('hidden');
+    showToast('已匯入 Gemini 網頁版生成結果！可拖曳 Before/After 滑桿檢視幾何對齊。', 'success');
+  } catch (err) {
+    showToast(`匯入失敗：${err.message}`, 'error');
+  }
+}
+
+function openGeminiWebWorkflowModal({ localEdit = false, prompt, targetAspectRatio, maskCanvas = null, selectedPart = null }) {
+  const safeProj = sanitizeFilename(appState.settings.projectCode || 'ID_CMF');
+  activeGeminiWebContext = { localEdit, targetAspectRatio, selectedPart };
+
+  const refs = [
+    {
+      label: '1. Clay 灰模圖',
+      filename: `${safeProj}_01_Clay.png`,
+      dataUrl: appState.clayPaddedDataUrl,
+      isPixel: false
+    },
+    {
+      label: '2. Color ID 色塊圖',
+      filename: `${safeProj}_02_ColorID.png`,
+      dataUrl: appState.colorIdPaddedDataUrl,
+      isPixel: true
+    }
+  ];
+
+  if (localEdit && appState.currentRenderDataUrl) {
+    refs.push({
+      label: '3. 上一次渲染圖',
+      filename: `${safeProj}_03_PrevRender.png`,
+      dataUrl: appState.currentRenderDataUrl,
+      isPixel: false
+    });
+  }
+  if (localEdit && maskCanvas) {
+    refs.push({
+      label: '4. 局部二值遮罩 Mask',
+      filename: `${safeProj}_04_Mask.png`,
+      dataUrl: maskCanvas.toDataURL('image/png'),
+      isPixel: true
+    });
+  }
+  activeGeminiWebRefs = refs;
+
+  $('gwModeBadge').textContent = localEdit
+    ? `局部微調 · 鎖定 ${targetAspectRatio}`
+    : `全圖渲染 · 鎖定 ${targetAspectRatio} · ${appState.resolution}`;
+
+  const grid = $('gwRefImagesGrid');
+  grid.innerHTML = '';
+  refs.forEach((ref) => {
+    const card = document.createElement('div');
+    card.className = 'rounded-lg border border-[#2a3444] bg-[#161c25] p-2 flex flex-col gap-2';
+
+    const imgWrap = document.createElement('div');
+    imgWrap.className = 'h-24 rounded bg-[#0c1016] border border-[#242e3c] flex items-center justify-center overflow-hidden';
+    const img = document.createElement('img');
+    img.src = ref.dataUrl;
+    img.alt = ref.label;
+    img.className = `max-w-full max-h-full object-contain ${ref.isPixel ? 'crisp-pixels' : ''}`;
+    imgWrap.appendChild(img);
+
+    const lbl = document.createElement('p');
+    lbl.className = 'text-[10.5px] font-bold text-slate-200 truncate';
+    lbl.textContent = ref.label;
+
+    const btns = document.createElement('div');
+    btns.className = 'grid grid-cols-2 gap-1';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'py-1 rounded text-[10px] font-semibold bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35';
+    copyBtn.textContent = '複製圖片';
+    copyBtn.addEventListener('click', () => copyImageDataUrlToClipboard(ref.dataUrl, ref.label));
+
+    const dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
+    dlBtn.className = 'py-1 rounded text-[10px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600';
+    dlBtn.textContent = '下載';
+    dlBtn.addEventListener('click', () => triggerDownload(ref.dataUrl, ref.filename));
+
+    btns.appendChild(copyBtn);
+    btns.appendChild(dlBtn);
+    card.appendChild(imgWrap);
+    card.appendChild(lbl);
+    card.appendChild(btns);
+    grid.appendChild(card);
+  });
+
+  $('gwPromptText').value = prompt;
+  $('geminiWebModal').classList.remove('hidden');
+}
+
+async function handleDownloadAllGwRefs() {
+  if (!activeGeminiWebRefs.length) return;
+  try {
+    if (window.JSZip) {
+      const zip = new window.JSZip();
+      activeGeminiWebRefs.forEach((ref) => {
+        const b64 = String(ref.dataUrl || '').replace(/^data:[^;]+;base64,/, '');
+        zip.file(ref.filename, b64, { base64: true });
+      });
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const proj = sanitizeFilename(appState.settings.projectCode || 'ID_CMF');
+      triggerDownload(blob, `${proj}_GeminiWeb_Refs.zip`);
+      showToast('已打包下載全部參考圖 (.zip)', 'success');
+    } else {
+      activeGeminiWebRefs.forEach((ref, i) => {
+        setTimeout(() => triggerDownload(ref.dataUrl, ref.filename), i * 250);
+      });
+      showToast('已依序觸發參考圖下載', 'info');
+    }
+  } catch (err) {
+    showToast(`下載參考圖失敗：${err.message}`, 'error');
+  }
+}
+
 async function runRender({ localEdit = false } = {}) {
   if (appState.isRendering) return;
   hideErrorBanner();
@@ -1174,11 +1403,6 @@ async function runRender({ localEdit = false } = {}) {
   }
 
   const model = getEffectiveModel();
-  if (appState.settings.connMode === 'direct' && !appState.settings.personalApiKey.trim()) {
-    showErrorBanner('尚未填寫個人 Gemini API Key', '請點擊右上角「API 與品牌設定」輸入個人 API Key，或切換回團隊共用 Vercel 代理模式。');
-    return;
-  }
-
   const selectedPart = getSelectedPart();
   if (localEdit && (!selectedPart || !appState.currentRenderDataUrl)) {
     showToast('局部微調需先完成一次全圖渲染並選取目標分件。', 'warn');
@@ -1188,6 +1412,44 @@ async function runRender({ localEdit = false } = {}) {
   const targetAspectRatio = localEdit
     ? (appState.lockedAspectRatio || appState.detectedRatio || '16:9')
     : (appState.detectedRatio || '16:9');
+
+  const prompt = localEdit
+    ? buildLocalEditPrompt({
+        targetPart: selectedPart,
+        allParts: appState.parts,
+        aspectRatio: targetAspectRatio,
+        backgroundMode: appState.backgroundMode
+      })
+    : buildFullRenderPrompt({
+        parts: appState.parts,
+        aspectRatio: targetAspectRatio,
+        backgroundMode: appState.backgroundMode,
+        resolution: appState.resolution
+      });
+
+  // Mode 1: Gemini Web Direct Workflow (no API key, works on GitHub Pages / static hosts!)
+  if (appState.settings.connMode === 'gemini_web') {
+    let maskCanvas = null;
+    if (localEdit) {
+      const maskResult = generateBinaryMask(appState.colorIdPaddedCanvas, selectedPart.idHex, 32);
+      if (maskResult.whitePixels === 0) {
+        showToast(`在 Color ID 圖中找不到與 ${selectedPart.idHex} 相符的遮罩區域。`, 'error');
+        return;
+      }
+      maskCanvas = maskResult.canvas;
+    }
+    openGeminiWebWorkflowModal({ localEdit, prompt, targetAspectRatio, maskCanvas, selectedPart });
+    return;
+  }
+
+  if (appState.settings.connMode === 'direct' && !appState.settings.personalApiKey.trim()) {
+    showErrorBanner(
+      '尚未填寫個人 Gemini API Key',
+      '請輸入個人 Gemini API Key，或直接切換至「網頁版 Gemini 生圖（免 Key・登入 Google 帳號即用）」。',
+      { showQuickSwitch: true }
+    );
+    return;
+  }
 
   appState.isRendering = true;
   updateActionButtons();
@@ -1215,20 +1477,6 @@ async function runRender({ localEdit = false } = {}) {
 
     $('payloadSizeLabel').textContent = `送出 ${formatBytes(packed.totalBytes)}${packed.compressed ? ' (已壓縮)' : ''}`;
 
-    const prompt = localEdit
-      ? buildLocalEditPrompt({
-          targetPart: selectedPart,
-          allParts: appState.parts,
-          aspectRatio: targetAspectRatio,
-          backgroundMode: appState.backgroundMode
-        })
-      : buildFullRenderPrompt({
-          parts: appState.parts,
-          aspectRatio: targetAspectRatio,
-          backgroundMode: appState.backgroundMode,
-          resolution: appState.resolution
-        });
-
     setRenderProgress(
       true,
       localEdit ? `正在局部更新「${selectedPart.name}」…` : `正在呼叫 ${model} 進行擬真渲染…`,
@@ -1248,7 +1496,8 @@ async function runRender({ localEdit = false } = {}) {
         ...packed
       });
     } else {
-      const resp = await fetch('/api/generate', {
+      const proxyEndpoint = String(appState.settings.proxyUrl || '').trim() || '/api/generate';
+      const resp = await fetch(proxyEndpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1288,52 +1537,32 @@ async function runRender({ localEdit = false } = {}) {
 
     setRenderProgress(true, '渲染完成，正在更新對比視窗…', '寫入歷史紀錄與 CMF 快照', 96);
 
-    // Lock aspect ratio upon full render success
-    if (!localEdit) {
-      appState.lockedAspectRatio = targetAspectRatio;
-    }
-
-    appState.currentRenderDataUrl = result.dataUrl;
-    appState.currentRenderMeta = {
+    applyRenderedResult({
+      dataUrl: result.dataUrl,
+      mimeType: result.mimeType,
       model,
-      resolution: appState.resolution,
-      aspectRatio: targetAspectRatio,
-      backgroundMode: appState.backgroundMode,
-      isLocalEdit: localEdit,
-      createdAt: new Date().toISOString()
-    };
-
-    const historyItem = {
-      id: `hist_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-      imageDataUrl: result.dataUrl,
-      resolution: appState.resolution,
-      aspectRatio: targetAspectRatio,
-      backgroundMode: appState.backgroundMode,
-      model,
-      isLocalEdit: localEdit,
-      targetPartName: localEdit ? selectedPart?.name : '',
-      createdAt: new Date().toISOString(),
-      partsSnapshot: clonePartsSnapshot(),
-      selected: true
-    };
-    appState.history.unshift(historyItem);
-    appState.activeHistoryId = historyItem.id;
-
-    $('outputRatioBadge').textContent = `已鎖定 ${appState.lockedAspectRatio || targetAspectRatio}`;
-    renderHistoryStrip();
-    setActiveView('compare');
-    applyCompareSlider(50);
+      targetAspectRatio,
+      localEdit,
+      selectedPart
+    });
     showToast(localEdit ? `局部更新「${selectedPart.name}」完成！` : 'AI 擬真渲染完成！', 'success');
   } catch (err) {
     const status = err?.status || 0;
-    if (status === 401) {
+    if (status === 405 || status === 404) {
+      showErrorBanner(
+        `此網址不支援後端代理 POST（HTTP ${status}）`,
+        'GitHub Pages 屬於純靜態空間，無法執行 /api/generate。請直接點下方按鈕改用「網頁版 Gemini 生圖（免 API Key・登入 Google 帳號）」或填入個人 Gemini API Key！',
+        { showQuickSwitch: true }
+      );
+    } else if (status === 401) {
       showErrorBanner('401 通行碼驗證失敗', err.message || '請點擊右上角「API 與品牌設定」確認團隊通行碼 (Access Code)。');
     } else if (status === 413) {
       showErrorBanner('413 檔案超過上限', err.message || '雙圖封包超過 Vercel 4.5MB 限制，建議輸出 JPEG/較小尺寸後再試。');
     } else {
       showErrorBanner(
         status ? `API 異常 (HTTP ${status})` : '渲染請求異常',
-        err.message || '請確認網路連線、模型 ID 與 Vercel 環境變數設定。'
+        err.message || '請確認網路連線、模型 ID 或改用「網頁版 Gemini 生圖」。',
+        { showQuickSwitch: true }
       );
     }
   } finally {
@@ -1496,6 +1725,12 @@ function syncBackgroundButtons() {
 // ==================== MODALS: SETTINGS & CREO ====================
 let draftLogoDataUrl = '';
 
+function syncConnModeFields(mode) {
+  $('geminiWebInfoWrap').classList.toggle('hidden', mode !== 'gemini_web');
+  $('proxyAccessWrap').classList.toggle('hidden', mode !== 'proxy');
+  $('directKeyWrap').classList.toggle('hidden', mode !== 'direct');
+}
+
 function openSettingsModal() {
   const s = appState.settings;
   $('setModelSelect').value = s.model;
@@ -1504,10 +1739,10 @@ function openSettingsModal() {
 
   const radio = document.querySelector(`input[name="connMode"][value="${s.connMode}"]`);
   if (radio) radio.checked = true;
-  $('proxyAccessWrap').classList.toggle('hidden', s.connMode !== 'proxy');
-  $('directKeyWrap').classList.toggle('hidden', s.connMode !== 'direct');
+  syncConnModeFields(s.connMode);
 
   $('setAccessCode').value = s.accessCode || '';
+  $('setProxyUrl').value = s.proxyUrl || '';
   $('setPersonalApiKey').value = s.personalApiKey || '';
   $('setProjectCode').value = s.projectCode || '';
   $('setWatermark').value = s.watermark || DEFAULT_SETTINGS.watermark;
@@ -1561,6 +1796,77 @@ function initEvents() {
   $('btnCreoGuide').addEventListener('click', openCreoModal);
   $('btnOpenSettings').addEventListener('click', openSettingsModal);
   $('topModelBadge').addEventListener('click', openSettingsModal);
+  $('connModePill').addEventListener('click', openSettingsModal);
+
+  // Error banner quick-recovery buttons
+  $('btnErrSwitchGeminiWeb').addEventListener('click', () => {
+    saveSettings({ connMode: 'gemini_web' });
+    syncHeaderBadges();
+    hideErrorBanner();
+    showToast('已切換為「網頁版 Gemini 生圖模式」，免 API Key 直接開始！', 'success');
+    runRender({ localEdit: false });
+  });
+  $('btnErrOpenSettings').addEventListener('click', () => {
+    hideErrorBanner();
+    openSettingsModal();
+    const directRadio = document.querySelector('input[name="connMode"][value="direct"]');
+    if (directRadio) {
+      directRadio.checked = true;
+      syncConnModeFields('direct');
+      $('setPersonalApiKey').focus();
+    }
+  });
+
+  // Gemini Web workflow modal controls
+  $('btnGwDownloadAllRefs').addEventListener('click', handleDownloadAllGwRefs);
+  $('btnGwCopyPrompt').addEventListener('click', async () => {
+    await navigator.clipboard.writeText($('gwPromptText').value);
+    showToast('已複製 CMF 提示詞！', 'success');
+  });
+  $('btnGwOpenGemini').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('gwPromptText').value);
+      showToast('已複製提示詞並開啟 Gemini 網頁版，請登入後按 Ctrl+V 貼上！', 'success');
+    } catch {
+      showToast('已開啟 Gemini 網頁版（請手動複製上方提示詞）', 'info');
+    }
+    window.open('https://gemini.google.com/app', '_blank', 'noopener');
+  });
+  $('btnGwSwitchDirect').addEventListener('click', () => {
+    $('geminiWebModal').classList.add('hidden');
+    openSettingsModal();
+    const directRadio = document.querySelector('input[name="connMode"][value="direct"]');
+    if (directRadio) {
+      directRadio.checked = true;
+      syncConnModeFields('direct');
+      $('setPersonalApiKey').focus();
+    }
+  });
+
+  $('gwResultDropzone').addEventListener('click', () => $('gwResultFileInput').click());
+  $('gwResultFileInput').addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    if (f) handleImportRenderedFile(f);
+    e.target.value = '';
+  });
+  bindDropzone($('gwResultDropzone'), handleImportRenderedFile);
+
+  // Global Ctrl+V image paste to import Gemini Web output directly into Before/After!
+  window.addEventListener('paste', (e) => {
+    const activeTag = document.activeElement?.tagName?.toLowerCase();
+    if (activeTag === 'input' || activeTag === 'textarea') return;
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgItem = items.find((item) => item.type && item.type.startsWith('image/'));
+    if (!imgItem) return;
+    const file = imgItem.getAsFile();
+    if (!file) return;
+    if (!appState.clayPaddedCanvas) {
+      showToast('請先載入 Demo 或上傳 Clay / Color ID 雙圖，再貼上渲染結果。', 'warn');
+      return;
+    }
+    e.preventDefault();
+    handleImportRenderedFile(file);
+  });
 
   // Dual upload dropzones
   $('clayDropzone').addEventListener('click', () => $('clayFileInput').click());
@@ -1697,7 +2003,7 @@ function initEvents() {
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => $(btn.dataset.closeModal).classList.add('hidden'));
   });
-  ['creoModal', 'settingsModal'].forEach((id) => {
+  ['creoModal', 'settingsModal', 'geminiWebModal'].forEach((id) => {
     $(id).addEventListener('click', (e) => {
       if (e.target.id === id) $(id).classList.add('hidden');
     });
@@ -1735,8 +2041,7 @@ function initEvents() {
   });
   document.querySelectorAll('input[name="connMode"]').forEach((r) => {
     r.addEventListener('change', (e) => {
-      $('proxyAccessWrap').classList.toggle('hidden', e.target.value !== 'proxy');
-      $('directKeyWrap').classList.toggle('hidden', e.target.value !== 'direct');
+      syncConnModeFields(e.target.value);
     });
   });
   $('btnUploadLogo').addEventListener('click', () => $('setLogoInput').click());
@@ -1757,12 +2062,13 @@ function initEvents() {
   });
 
   $('btnSaveSettings').addEventListener('click', () => {
-    const connMode = document.querySelector('input[name="connMode"]:checked')?.value || 'proxy';
+    const connMode = document.querySelector('input[name="connMode"]:checked')?.value || (isStaticHost() ? 'gemini_web' : 'proxy');
     saveSettings({
       model: $('setModelSelect').value,
       customModel: $('setCustomModel').value.trim(),
       connMode,
       accessCode: $('setAccessCode').value.trim(),
+      proxyUrl: $('setProxyUrl').value.trim(),
       personalApiKey: $('setPersonalApiKey').value.trim(),
       logoDataUrl: draftLogoDataUrl,
       projectCode: $('setProjectCode').value.trim() || DEFAULT_SETTINGS.projectCode,
@@ -1779,6 +2085,7 @@ function initEvents() {
       if (appState.eyedropperActive) setEyedropperActive(false);
       $('creoModal').classList.add('hidden');
       $('settingsModal').classList.add('hidden');
+      $('geminiWebModal').classList.add('hidden');
     }
   });
 }
