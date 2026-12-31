@@ -243,10 +243,19 @@ function syncHeaderBadges() {
   }
 }
 
-function showErrorBanner(title, message, { showQuickSwitch = false } = {}) {
+function showErrorBanner(title, message, { showQuickSwitch = false, showBillingLink = false, rawDetails = '' } = {}) {
   $('errorTitle').textContent = title;
   $('errorMessage').textContent = message;
-  $('errorActions').classList.toggle('hidden', !showQuickSwitch);
+  if (rawDetails) {
+    $('errorRawText').textContent = rawDetails;
+    $('errorRawDetails').classList.remove('hidden');
+    $('errorRawDetails').open = false;
+  } else {
+    $('errorRawDetails').classList.add('hidden');
+    $('errorRawText').textContent = '';
+  }
+  $('btnErrOpenBilling').classList.toggle('hidden', !showBillingLink);
+  $('errorActions').classList.toggle('hidden', !showQuickSwitch && !showBillingLink);
   $('errorBanner').classList.remove('hidden');
 }
 
@@ -1548,7 +1557,23 @@ async function runRender({ localEdit = false } = {}) {
     showToast(localEdit ? `局部更新「${selectedPart.name}」完成！` : 'AI 擬真渲染完成！', 'success');
   } catch (err) {
     const status = err?.status || 0;
-    if (status === 405 || status === 404) {
+    if (status === 429) {
+      const rawMsg = String(err.message || '');
+      const isFreeTierZero = /free_tier|limit:\s*0/i.test(rawMsg);
+      if (isFreeTierZero) {
+        showErrorBanner(
+          '429 API 配額為 0（免費方案不支援此生圖模型）',
+          `您的 Gemini API Key 目前位於免費層 (Free Tier)，Google 官方限制「${model}」在免費 API 的呼叫上限為 0。建議直接改用下方免費的「網頁版 Gemini 生圖」，或前往 Google AI Studio 綁定帳單後再試（約 $0.034/1K、$0.050/2K、$0.113/4K）。`,
+          { showQuickSwitch: true, showBillingLink: true, rawDetails: rawMsg }
+        );
+      } else {
+        showErrorBanner(
+          '429 API 呼叫頻率或配額超限',
+          '目前已達 Google Gemini API 速率或當日配額上限，請稍候重試、檢查 AI Studio 用量，或暫時切換至「網頁版 Gemini 生圖」。',
+          { showQuickSwitch: true, showBillingLink: true, rawDetails: rawMsg }
+        );
+      }
+    } else if (status === 405 || status === 404) {
       showErrorBanner(
         `此網址不支援後端代理 POST（HTTP ${status}）`,
         'GitHub Pages 屬於純靜態空間，無法執行 /api/generate。請直接點下方按鈕改用「網頁版 Gemini 生圖（免 API Key・登入 Google 帳號）」或填入個人 Gemini API Key！',
@@ -1562,7 +1587,7 @@ async function runRender({ localEdit = false } = {}) {
       showErrorBanner(
         status ? `API 異常 (HTTP ${status})` : '渲染請求異常',
         err.message || '請確認網路連線、模型 ID 或改用「網頁版 Gemini 生圖」。',
-        { showQuickSwitch: true }
+        { showQuickSwitch: true, rawDetails: status ? String(err.message || '') : '' }
       );
     }
   } finally {

@@ -278,15 +278,23 @@
             <div>
               <p id="errorTitle" class="text-xs font-bold text-red-200">渲染失敗</p>
               <p id="errorMessage" class="text-[11px] text-red-100/90 mt-0.5 leading-relaxed break-words"></p>
+              <details id="errorRawDetails" class="hidden mt-1.5">
+                <summary class="text-[10px] text-red-300/80 hover:text-red-200 cursor-pointer select-none">檢視原始 API 錯誤訊息</summary>
+                <pre id="errorRawText" class="mt-1 p-2 rounded bg-black/45 border border-red-500/30 text-[9.5px] font-mono text-red-100/80 whitespace-pre-wrap break-words max-h-28 overflow-y-auto select-text"></pre>
+              </details>
             </div>
             <div id="errorActions" class="hidden flex flex-wrap items-center gap-2">
               <button id="btnErrSwitchGeminiWeb" type="button"
                 class="px-2.5 py-1 rounded-md text-[10.5px] font-bold bg-sky-500 hover:bg-sky-400 text-slate-950 transition">
-                🌐 改用網頁版 Gemini 生圖（免 Key）
+                🌐 改用網頁版 Gemini 生圖（免費・免 Key）
               </button>
+              <a id="btnErrOpenBilling" href="https://aistudio.google.com/rate-limit" target="_blank" rel="noopener"
+                class="hidden px-2.5 py-1 rounded-md text-[10.5px] font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/45 transition">
+                💳 前往 AI Studio 查看配額 / 綁定帳單
+              </a>
               <button id="btnErrOpenSettings" type="button"
                 class="px-2.5 py-1 rounded-md text-[10.5px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-600 transition">
-                🔑 填入個人 API Key
+                🔑 變更 API Key / 模型
               </button>
             </div>
           </div>
@@ -650,7 +658,10 @@
             <label class="block text-[11px] text-slate-300">個人 Gemini API Key</label>
             <input id="setPersonalApiKey" type="password" placeholder="AIza..."
               class="w-full px-3 py-2 rounded-lg bg-[#0d1117] border border-[#323d4e] text-white font-mono text-xs focus:border-cyan-400 focus:outline-none" />
-            <p class="text-[10px] text-amber-300/80">直連模式金鑰僅存於此裝置 localStorage，不會上傳至 Vercel。</p>
+            <p class="text-[10px] text-amber-300/85 leading-relaxed">
+              直連模式金鑰僅存於此裝置 localStorage。<br />
+              <span class="text-slate-300">💡 <code class="text-cyan-300">gemini-nano-banana-3</code> 於 API <strong>免費層 (Free Tier) 配額為 0</strong>，需於 <a href="https://aistudio.google.com/rate-limit" target="_blank" rel="noopener" class="underline text-amber-200 hover:text-white">Google AI Studio</a> 綁定帳單才能呼叫（約 $0.03–$0.11/張）；若不綁定帳單，請改用「網頁版 Gemini」模式。</span>
+            </p>
           </div>
         </section>
 
