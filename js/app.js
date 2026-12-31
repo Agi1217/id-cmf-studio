@@ -23,6 +23,7 @@ import {
 import {
   HP_STANDARD_SWATCHES,
   PANTONE_COATED_LIST,
+  PANTONE_FAMILIES,
   lookupPantoneHex,
   parsePaletteFile,
   loadCustomPaletteTabs,
@@ -153,6 +154,10 @@ const appState = {
   activePaletteTab: 'hp', // 'hp' | 'pantone' | customTab.id
   customPaletteTabs: loadCustomPaletteTabs(),
   pantoneSearch: '',
+  pqFamily: 'all',
+  pqSearch: '',
+  pmFamily: 'all',
+  pmSearch: '',
   history: [], // [{ id, imageDataUrl, resolution, aspectRatio, backgroundMode, model, createdAt, partsSnapshot, isLocalEdit, selected }]
   activeHistoryId: null,
   comparePercent: 50
@@ -865,6 +870,7 @@ function syncRightPanelFromSelectedPart() {
     assignedSw.className = 'w-7 h-7 rounded-md border border-white/20 shrink-0 swatch-flat';
     document.querySelectorAll('.mat-card').forEach((c) => c.classList.remove('active'));
     $('finishControlBox').classList.add('hidden');
+    syncPantoneQuickWindow();
     return;
   }
 
@@ -906,7 +912,240 @@ function syncRightPanelFromSelectedPart() {
   $('sliderAnisotropy').value = part.anisotropy;
   $('valAnisotropy').textContent = Number(part.anisotropy).toFixed(2);
 
+  syncPantoneQuickWindow();
   renderPaletteSwatches();
+}
+
+// ==================== DEDICATED PANTONE COLOR PICKER (COLOR ONLY) ====================
+function isLightHex(hex) {
+  const clean = String(hex || '#808080').replace('#', '').trim();
+  if (clean.length !== 6) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return (r * 0.299 + g * 0.587 + b * 0.114) > 165;
+}
+
+/**
+ * Strictly updates ONLY the selected part's rendered target color (PANTONE / HEX / isMetallic).
+ * Leaves materialId, finish, roughness, specular, and anisotropy untouched!
+ */
+function assignPantoneColorOnly(part, { pantone, colorName, colorHex, isMetallic }) {
+  if (!part) {
+    showToast('請先在左側選取一個零件，再點選 PANTONE 顏色。', 'warn');
+    return;
+  }
+  const mat = getMaterialById(part.materialId);
+  part.pantone = pantone || part.pantone;
+  part.colorName = colorName || pantone || colorHex;
+  part.colorHex = String(colorHex || '#808080').toUpperCase();
+  if (typeof isMetallic === 'boolean') part.isMetallic = isMetallic;
+
+  renderPartsList();
+  syncRightPanelFromSelectedPart();
+  if (!$('pantonePickerModal').classList.contains('hidden')) {
+    renderPantonePickerModal();
+  }
+  showToast(`已將「${part.name}」顏色設為 ${part.pantone}（保留「${mat.shortName}」工藝質感）`, 'success');
+}
+
+function filterPantoneList(family, query) {
+  const q = String(query || '').trim().toLowerCase();
+  return PANTONE_COATED_LIST.filter((p) => {
+    const familyOk = !family || family === 'all' || p.family === family;
+    if (!familyOk) return false;
+    if (!q) return true;
+    return (
+      p.pantone.toLowerCase().includes(q) ||
+      (p.note || '').toLowerCase().includes(q) ||
+      p.hex.toLowerCase().includes(q)
+    );
+  });
+}
+
+function renderFamilyPills(containerEl, activeFamily, onSelect) {
+  containerEl.innerHTML = '';
+  PANTONE_FAMILIES.forEach((fam) => {
+    const active = fam.id === activeFamily;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = fam.label;
+    btn.className = active
+      ? 'shrink-0 px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-cyan-500/25 text-cyan-200 border border-cyan-400/55 transition whitespace-nowrap'
+      : 'shrink-0 px-2 py-0.5 rounded-full text-[9.5px] font-medium bg-[#11161d] text-slate-400 border border-[#2a3342] hover:text-white transition whitespace-nowrap';
+    btn.addEventListener('click', () => onSelect(fam.id));
+    containerEl.appendChild(btn);
+  });
+}
+
+function syncPantoneQuickWindow() {
+  const part = getSelectedPart();
+  const swEl = $('pqCurrentSwatch');
+  if (!part) {
+    $('pqPartLabel').textContent = '請先選取左側分件';
+    $('pqColorCode').textContent = '—';
+    $('pqKeepMatBadge').textContent = '保留工藝';
+    swEl.style.backgroundColor = '#475569';
+    swEl.className = 'w-8 h-8 rounded border border-white/25 shrink-0 swatch-flat';
+  } else {
+    const mat = getMaterialById(part.materialId);
+    $('pqPartLabel').textContent = `${part.name} (${part.idHex})`;
+    $('pqColorCode').textContent = `${part.pantone || 'Custom'} · ${(part.colorHex || '#808080').toUpperCase()}`;
+    $('pqKeepMatBadge').textContent = `質感：${mat.shortName}`;
+    swEl.style.backgroundColor = part.colorHex || '#808080';
+    swEl.className = `w-8 h-8 rounded border border-white/25 shrink-0 ${part.isMetallic ? 'swatch-metallic' : 'swatch-flat'}`;
+  }
+
+  renderFamilyPills($('pqFamilyBar'), appState.pqFamily, (famId) => {
+    appState.pqFamily = famId;
+    syncPantoneQuickWindow();
+  });
+
+  const grid = $('pqSwatchGrid');
+  grid.innerHTML = '';
+  const items = filterPantoneList(appState.pqFamily, appState.pqSearch);
+  if (items.length === 0) {
+    grid.innerHTML = `<div class="col-span-6 text-center py-3 text-[10px] text-slate-500">無符合色票，可直接按「套用色碼」</div>`;
+    return;
+  }
+
+  items.forEach((p) => {
+    const isSel = part &&
+      String(part.pantone || '').toLowerCase() === p.pantone.toLowerCase() &&
+      String(part.colorHex || '').toUpperCase() === p.hex.toUpperCase();
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.title = `${p.pantone}\nHEX: ${p.hex}${p.isMetallic ? ' (金屬)' : ''}${p.note ? `\n${p.note}` : ''}\n點擊僅更改零件顏色（保留上方工藝質感）`;
+    chip.className = `relative h-8 rounded-md border transition cursor-pointer ${
+      p.isMetallic ? 'swatch-metallic' : 'swatch-flat'
+    } ${
+      isSel
+        ? 'border-cyan-300 ring-2 ring-cyan-400/60 scale-[1.06] z-10'
+        : 'border-white/15 hover:border-white/60 hover:scale-[1.06]'
+    }`;
+    chip.style.backgroundColor = p.hex;
+
+    const shortCode = p.pantone
+      .replace(/^PANTONE\s*/i, '')
+      .replace(/Cool Gray\s*/i, 'CG')
+      .replace(/Warm Gray\s*/i, 'WG')
+      .replace(/\s*C$/i, '');
+    const lbl = document.createElement('span');
+    lbl.className = `text-[7.5px] font-bold font-mono leading-none px-0.5 pointer-events-none ${
+      isLightHex(p.hex) ? 'text-slate-900/90' : 'text-white/95 drop-shadow'
+    }`;
+    lbl.textContent = shortCode;
+    chip.appendChild(lbl);
+
+    chip.addEventListener('click', () => {
+      assignPantoneColorOnly(part, {
+        pantone: p.pantone,
+        colorName: p.note ? p.note.split('/')[0].trim() : p.pantone,
+        colorHex: p.hex,
+        isMetallic: Boolean(p.isMetallic)
+      });
+    });
+    grid.appendChild(chip);
+  });
+}
+
+function renderPantonePickerModal() {
+  const part = getSelectedPart();
+  const pillsWrap = $('pmPartPills');
+  pillsWrap.innerHTML = '';
+
+  if (appState.parts.length === 0) {
+    pillsWrap.innerHTML = `<span class="text-[11px] text-amber-300">尚未載入分件，請先上傳 Clay / Color ID 雙圖或點擊「載入範例檔 (Demo)」。</span>`;
+  } else {
+    appState.parts.forEach((p) => {
+      const mat = getMaterialById(p.materialId);
+      const active = p.id === appState.selectedPartId;
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = `shrink-0 flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-left transition ${
+        active
+          ? 'bg-cyan-500/20 border-cyan-400 text-white shadow shadow-cyan-500/20'
+          : 'bg-[#1a212c] border-[#2d3849] text-slate-300 hover:border-slate-500'
+      }`;
+      pill.innerHTML = `
+        <span class="w-4 h-4 rounded border border-white/30 shrink-0" style="background:${p.idHex}"></span>
+        <span class="w-4 h-4 rounded border border-white/25 shrink-0 ${p.isMetallic ? 'swatch-metallic' : 'swatch-flat'}" style="background:${p.colorHex || '#808080'}"></span>
+        <span class="min-w-0">
+          <span class="block text-[11px] font-bold leading-tight whitespace-nowrap">${p.name}</span>
+          <span class="block text-[9px] text-slate-400 whitespace-nowrap">${p.pantone || p.colorHex} · 保留 ${mat.shortName}</span>
+        </span>
+      `;
+      pill.addEventListener('click', () => {
+        appState.selectedPartId = p.id;
+        renderPartsList();
+        syncRightPanelFromSelectedPart();
+        renderPantonePickerModal();
+      });
+      pillsWrap.appendChild(pill);
+    });
+  }
+
+  $('pmMetallicToggle').checked = Boolean(part?.isMetallic);
+  $('pmCustomHex').value = /^#[0-9a-fA-F]{6}$/.test(part?.colorHex || '') ? part.colorHex : '#C0C2C4';
+
+  renderFamilyPills($('pmFamilyBar'), appState.pmFamily, (famId) => {
+    appState.pmFamily = famId;
+    renderPantonePickerModal();
+  });
+
+  const grid = $('pmSwatchGrid');
+  grid.innerHTML = '';
+  const items = filterPantoneList(appState.pmFamily, appState.pmSearch);
+  if (items.length === 0) {
+    grid.innerHTML = `<div class="col-span-full text-center py-8 text-xs text-slate-400">找不到符合的 PANTONE 色票，可直接於右上方輸入色碼或使用調色盤點選「套用自訂」。</div>`;
+  } else {
+    items.forEach((p) => {
+      const isSel = part &&
+        String(part.pantone || '').toLowerCase() === p.pantone.toLowerCase() &&
+        String(part.colorHex || '').toUpperCase() === p.hex.toUpperCase();
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `group rounded-lg overflow-hidden border text-left transition bg-[#171d27] cursor-pointer ${
+        isSel
+          ? 'border-cyan-400 ring-2 ring-cyan-400/50 scale-[1.02]'
+          : 'border-[#2c3647] hover:border-cyan-300/70 hover:-translate-y-0.5'
+      }`;
+      card.innerHTML = `
+        <div class="h-16 w-full relative ${p.isMetallic ? 'swatch-metallic' : 'swatch-flat'}" style="background:${p.hex}">
+          ${p.isMetallic ? '<span class="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/60 text-[8.5px] font-bold text-cyan-200 border border-cyan-300/40">金屬</span>' : ''}
+          ${isSel ? '<span class="absolute top-1.5 left-1.5 w-4 h-4 rounded-full bg-cyan-400 text-slate-950 text-[10px] font-bold flex items-center justify-center shadow">✓</span>' : ''}
+        </div>
+        <div class="p-2 bg-[#161b23]">
+          <p class="text-[10.5px] font-bold text-white leading-tight truncate">${p.pantone.replace(/^PANTONE\s*/i, '')}</p>
+          <div class="flex items-center justify-between gap-1 mt-0.5">
+            <span class="text-[9px] font-mono text-cyan-300">${p.hex}</span>
+            <span class="text-[8.5px] text-slate-400 truncate">${p.note || ''}</span>
+          </div>
+        </div>
+      `;
+      card.addEventListener('click', () => {
+        assignPantoneColorOnly(part, {
+          pantone: p.pantone,
+          colorName: p.note ? p.note.split('/')[0].trim() : p.pantone,
+          colorHex: p.hex,
+          isMetallic: Boolean(p.isMetallic)
+        });
+      });
+      grid.appendChild(card);
+    });
+  }
+
+  $('pmStatusFooter').textContent = part
+    ? `目前編輯：${part.name} → ${part.pantone || part.colorHex}（保留工藝：${getMaterialById(part.materialId).zhName}）`
+    : '請先點選上方零件標籤後選擇顏色';
+}
+
+function openPantonePickerModal() {
+  if (!getSelectedPart() && appState.parts.length > 0) {
+    appState.selectedPartId = appState.parts[0].id;
+  }
+  renderPantonePickerModal();
+  $('pantonePickerModal').classList.remove('hidden');
 }
 
 // ==================== MULTI-PROJECT PALETTE TABS ====================
@@ -1823,6 +2062,50 @@ function initEvents() {
   $('topModelBadge').addEventListener('click', openSettingsModal);
   $('connModePill').addEventListener('click', openSettingsModal);
 
+  // Dedicated PANTONE Color Picker Window (inline + expanded modal)
+  $('btnOpenPantoneModal').addEventListener('click', openPantonePickerModal);
+  $('pqSearchInput').addEventListener('input', (e) => {
+    appState.pqSearch = e.target.value;
+    syncPantoneQuickWindow();
+  });
+  $('btnPqApplyCustom').addEventListener('click', () => {
+    const raw = $('pqSearchInput').value.trim();
+    if (!raw) {
+      showToast('請先輸入 PANTONE 色碼（例如：2995 C、Cool Gray 6 C）', 'warn');
+      return;
+    }
+    const hit = lookupPantoneHex(raw);
+    assignPantoneColorOnly(getSelectedPart(), {
+      pantone: hit.canonicalName || raw,
+      colorName: hit.canonicalName || raw,
+      colorHex: hit.hex,
+      isMetallic: hit.isMetallic
+    });
+  });
+  $('pmSearchInput').addEventListener('input', (e) => {
+    appState.pmSearch = e.target.value;
+    renderPantonePickerModal();
+  });
+  $('pmMetallicToggle').addEventListener('change', (e) => {
+    const part = getSelectedPart();
+    if (!part) return;
+    part.isMetallic = e.target.checked;
+    renderPartsList();
+    syncRightPanelFromSelectedPart();
+    renderPantonePickerModal();
+  });
+  $('btnPmApplyCustom').addEventListener('click', () => {
+    const raw = $('pmSearchInput').value.trim();
+    const pickedHex = $('pmCustomHex').value.toUpperCase();
+    const hit = raw ? lookupPantoneHex(raw) : { matched: false, hex: pickedHex, canonicalName: '' };
+    assignPantoneColorOnly(getSelectedPart(), {
+      pantone: hit.canonicalName || raw || `Custom ${pickedHex}`,
+      colorName: hit.canonicalName || raw || pickedHex,
+      colorHex: hit.matched ? hit.hex : pickedHex,
+      isMetallic: $('pmMetallicToggle').checked
+    });
+  });
+
   // Error banner quick-recovery buttons
   $('btnErrSwitchGeminiWeb').addEventListener('click', () => {
     saveSettings({ connMode: 'gemini_web' });
@@ -2028,7 +2311,7 @@ function initEvents() {
   document.querySelectorAll('[data-close-modal]').forEach((btn) => {
     btn.addEventListener('click', () => $(btn.dataset.closeModal).classList.add('hidden'));
   });
-  ['creoModal', 'settingsModal', 'geminiWebModal'].forEach((id) => {
+  ['creoModal', 'settingsModal', 'geminiWebModal', 'pantonePickerModal'].forEach((id) => {
     $(id).addEventListener('click', (e) => {
       if (e.target.id === id) $(id).classList.add('hidden');
     });
@@ -2111,6 +2394,7 @@ function initEvents() {
       $('creoModal').classList.add('hidden');
       $('settingsModal').classList.add('hidden');
       $('geminiWebModal').classList.add('hidden');
+      $('pantonePickerModal').classList.add('hidden');
     }
   });
 }
@@ -2120,6 +2404,7 @@ function init() {
   syncHeaderBadges();
   renderMaterialGrid();
   renderTeamPresets();
+  syncPantoneQuickWindow();
   renderPaletteTabs();
   renderPaletteSwatches();
   renderPartsList();
