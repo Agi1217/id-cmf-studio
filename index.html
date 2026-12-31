@@ -769,6 +769,22 @@
       </div>
 
       <div class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+        <!-- Chrome Extension Auto-Bridge Banner -->
+        <div id="gwBridgeBanner" class="rounded-lg bg-cyan-500/10 border border-cyan-400/40 px-3.5 py-2.5 text-[11px] text-cyan-100 leading-relaxed flex flex-wrap items-center justify-between gap-2.5">
+          <div class="min-w-0 flex-1">
+            <p class="font-bold text-cyan-200 flex items-center gap-1.5">
+              <span>⚡ 免 API Key 全自動橋接（推薦 Gemini Pro 訂閱用戶）</span>
+              <span id="gwBridgeStatusBadge" class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[9.5px] border border-slate-600">未安裝橋接器</span>
+            </p>
+            <p class="text-[10px] text-slate-300 mt-0.5">
+              安裝本機 Chrome 擴充功能後，按「開始渲染」即可自動將參考圖與提示詞送至您已登入的 <code class="text-cyan-200">gemini.google.com</code> 分頁，並在生成完成後自動傳回本頁對比！不需 API Key、不讀取密碼或 Cookie。
+            </p>
+          </div>
+          <a href="./downloads/id-cmf-gemini-pro-bridge.zip" download="id-cmf-gemini-pro-bridge.zip"
+            class="shrink-0 px-3 py-1.5 rounded-md text-[10.5px] font-bold bg-cyan-400 hover:bg-cyan-300 text-slate-950 transition whitespace-nowrap shadow">
+            📥 下載 Chrome 橋接器 (.zip)
+          </a>
+        </div>
         <div class="rounded-lg bg-amber-500/10 border border-amber-400/40 px-3.5 py-2.5 text-[11px] text-amber-100 leading-relaxed flex items-start gap-2">
           <span class="shrink-0 text-sm">🔒</span>
           <div>

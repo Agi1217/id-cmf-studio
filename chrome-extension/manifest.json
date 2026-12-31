@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "ID CMF Studio × Gemini Pro Bridge",
+  "version": "1.0.0",
+  "description": "免 API Key 橋接擴充功能：將 ID CMF Studio 的 Clay / Color ID 參考圖與幾何鎖定提示詞自動送至您已登入的 Gemini Pro 網頁版分頁，並將生成結果自動傳回對比。",
+  "permissions": [
+    "tabs",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://gemini.google.com/*",
+    "https://agi1217.github.io/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://lh3.googleusercontent.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://agi1217.github.io/id-cmf-studio/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": ["studio-bridge.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://gemini.google.com/*"
+      ],
+      "js": ["gemini-worker.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

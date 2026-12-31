@@ -161,7 +161,9 @@ const appState = {
   history: [], // [{ id, imageDataUrl, resolution, aspectRatio, backgroundMode, model, createdAt, partsSnapshot, isLocalEdit, selected }]
   activeHistoryId: null,
   comparePercent: 50,
-  compareMode: 'slider' // 'slider' | 'overlay'
+  compareMode: 'slider', // 'slider' | 'overlay'
+  extensionReady: false,
+  extensionJob: null
 };
 
 // ==================== DOM HELPERS ====================
@@ -238,8 +240,13 @@ function syncHeaderBadges() {
   $('renderOverlayModel').textContent = model;
   const pill = $('connModePill');
   if (appState.settings.connMode === 'gemini_web') {
-    pill.textContent = '🌐 網頁版 Gemini';
-    pill.className = 'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-sky-500/15 text-sky-300 border border-sky-400/35 hover:brightness-110 transition cursor-pointer';
+    if (appState.extensionReady) {
+      pill.textContent = '⚡ Gemini Pro 橋接已連線';
+      pill.className = 'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-400/55 hover:brightness-110 transition cursor-pointer';
+    } else {
+      pill.textContent = '🌐 網頁版 Gemini';
+      pill.className = 'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-sky-500/15 text-sky-300 border border-sky-400/35 hover:brightness-110 transition cursor-pointer';
+    }
   } else if (appState.settings.connMode === 'direct') {
     pill.textContent = '🔑 個人直連';
     pill.className = 'hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-400/35 hover:brightness-110 transition cursor-pointer';
@@ -1699,7 +1706,7 @@ async function runRender({ localEdit = false } = {}) {
         resolution: appState.resolution
       });
 
-  // Mode 1: Gemini Web Direct Workflow (no API key, works on GitHub Pages / static hosts!)
+  // Mode 1: Gemini Web Direct Workflow (no API key — auto-uses Chrome Extension Bridge if installed!)
   if (appState.settings.connMode === 'gemini_web') {
     let maskCanvas = null;
     if (localEdit) {
@@ -1710,6 +1717,37 @@ async function runRender({ localEdit = false } = {}) {
       }
       maskCanvas = maskResult.canvas;
     }
+
+    if (appState.extensionReady) {
+      const safeProj = sanitizeFilename(appState.settings.projectCode || 'ID_CMF');
+      const images = [
+        { filename: `${safeProj}_01_Clay.png`, dataUrl: appState.clayPaddedDataUrl },
+        { filename: `${safeProj}_02_ColorID.png`, dataUrl: appState.colorIdPaddedDataUrl }
+      ];
+      if (localEdit && appState.currentRenderDataUrl) {
+        images.push({ filename: `${safeProj}_03_PrevRender.png`, dataUrl: appState.currentRenderDataUrl });
+      }
+      if (localEdit && maskCanvas) {
+        images.push({ filename: `${safeProj}_04_Mask.png`, dataUrl: maskCanvas.toDataURL('image/png') });
+      }
+
+      const jobId = `job_${Date.now()}`;
+      appState.extensionJob = { jobId, localEdit, targetAspectRatio, selectedPart };
+      appState.isRendering = true;
+      updateActionButtons();
+      setRenderProgress(true, '已透過橋接器送出至 Gemini Pro…', '正在切換至您已登入的 gemini.google.com 分頁，完成後將自動傳回結果', 45);
+      window.postMessage({
+        source: 'ID_CMF_STUDIO_PAGE',
+        type: 'BRIDGE_START_RENDER',
+        jobId,
+        prompt,
+        images,
+        aspectRatio: targetAspectRatio,
+        resolution: appState.resolution
+      }, '*');
+      return;
+    }
+
     openGeminiWebWorkflowModal({ localEdit, prompt, targetAspectRatio, maskCanvas, selectedPart });
     return;
   }
@@ -2425,9 +2463,78 @@ function initEvents() {
   });
 }
 
+// ==================== CHROME EXTENSION BRIDGE LISTENER ====================
+function syncBridgeStatusBadge() {
+  const badge = $('gwBridgeStatusBadge');
+  if (!badge) return;
+  if (appState.extensionReady) {
+    badge.textContent = '已連線 ✓';
+    badge.className = 'px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[9.5px] border border-emerald-400/45 font-bold';
+  } else {
+    badge.textContent = '未安裝橋接器';
+    badge.className = 'px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[9.5px] border border-slate-600';
+  }
+}
+
+function initExtensionBridge() {
+  window.addEventListener('message', (event) => {
+    if (event.source !== window || !event.data || event.data.source !== 'ID_CMF_EXTENSION') return;
+    const msg = event.data;
+
+    if (msg.type === 'BRIDGE_READY') {
+      if (!appState.extensionReady) {
+        appState.extensionReady = true;
+        syncHeaderBadges();
+        syncBridgeStatusBadge();
+        showToast('⚡ 已偵測到 Gemini Pro 橋接擴充功能，免 API Key 自動生圖已就緒！', 'success');
+      }
+      return;
+    }
+
+    if (msg.type === 'BRIDGE_STATUS') {
+      setRenderProgress(true, 'Gemini Pro 網頁版橋接執行中…', msg.message || '處理中', msg.stage === 'generating' ? 78 : 52);
+      return;
+    }
+
+    if (msg.type === 'BRIDGE_RESULT' && msg.dataUrl) {
+      const job = appState.extensionJob || {
+        localEdit: false,
+        targetAspectRatio: getEffectiveAspectRatio(),
+        selectedPart: getSelectedPart()
+      };
+      appState.extensionJob = null;
+      appState.isRendering = false;
+      setRenderProgress(false);
+      applyRenderedResult({
+        dataUrl: msg.dataUrl,
+        mimeType: msg.mimeType || 'image/png',
+        model: `${getEffectiveModel()} (Gemini Pro Web)`,
+        targetAspectRatio: job.targetAspectRatio,
+        localEdit: job.localEdit,
+        selectedPart: job.selectedPart
+      });
+      $('geminiWebModal').classList.add('hidden');
+      showToast('✅ 已從 Gemini Pro 分頁自動帶回渲染結果！可切換 50% 疊圖驗收零變形。', 'success');
+      return;
+    }
+
+    if (msg.type === 'BRIDGE_ERROR') {
+      appState.extensionJob = null;
+      appState.isRendering = false;
+      setRenderProgress(false);
+      updateActionButtons();
+      showErrorBanner('Gemini Pro 橋接器提醒', msg.error || '請確認已開啟並登入 https://gemini.google.com/app。', { showQuickSwitch: true });
+    }
+  });
+
+  // Ping in case extension script injected before app.js ran
+  window.postMessage({ source: 'ID_CMF_STUDIO_PAGE', type: 'BRIDGE_PING' }, '*');
+}
+
 // ==================== BOOTSTRAP ====================
 function init() {
   syncHeaderBadges();
+  syncBridgeStatusBadge();
   renderMaterialGrid();
   renderTeamPresets();
   syncPantoneQuickWindow();
@@ -2440,6 +2547,7 @@ function init() {
   initCompareSliderDrag();
   initViewportCanvasInteraction();
   initEvents();
+  initExtensionBridge();
   updateActionButtons();
 }
 
