@@ -234,9 +234,9 @@
           <canvas id="viewportCanvas" class="max-w-full max-h-[calc(100vh-260px)] rounded-lg border border-[#2b3442] shadow-2xl shadow-black/60 block"></canvas>
         </div>
 
-        <!-- Before / After Comparison Slider -->
-        <div id="compareWrap" class="hidden relative max-w-full max-h-full flex items-center justify-center">
-          <div id="baContainer" class="ba-container relative inline-block max-w-full max-h-[calc(100vh-260px)]">
+        <!-- Before / After Comparison Slider + 50% Overlay Pixel-Alignment Check -->
+        <div id="compareWrap" class="hidden relative max-w-full max-h-full flex flex-col items-center justify-center gap-2">
+          <div id="baContainer" class="ba-container relative inline-block max-w-full max-h-[calc(100vh-295px)]">
             <img id="baBeforeImg" class="ba-before-img" alt="Before Clay" />
             <div id="baAfterLayer" class="ba-after-layer" style="clip-path: inset(0 0 0 50%);">
               <img id="baAfterImg" class="ba-after-img" alt="After AI Render" />
@@ -246,6 +246,10 @@
             </div>
             <span class="ba-pill left-3 text-slate-200">BEFORE · Clay 灰模</span>
             <span class="ba-pill right-3 text-cyan-200 border-cyan-400/40">AFTER · AI 擬真渲染</span>
+          </div>
+          <div class="flex items-center gap-2 px-2.5 py-1 rounded-full bg-[#12171f]/90 border border-[#2a3444] text-[10.5px]">
+            <button type="button" id="btnCompareSliderMode" class="px-2.5 py-0.5 rounded-full font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 transition">⇆ 滑桿對比</button>
+            <button type="button" id="btnCompareOverlayMode" class="px-2.5 py-0.5 rounded-full font-semibold text-slate-400 hover:text-white border border-transparent transition">🔍 50% 疊圖驗收零變形</button>
           </div>
         </div>
 
@@ -476,6 +480,10 @@
 
       <!-- Pinned Output Controls -->
       <div class="shrink-0 border-t border-[#27303d] bg-[#10141a] p-3 space-y-2.5">
+        <div class="flex items-center justify-center gap-1.5 px-2 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300">
+          <span>🔒</span>
+          <span>已啟用 100% 幾何・視角・比例・微細節硬鎖定</span>
+        </div>
         <!-- Resolution & Aspect Ratio -->
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1">
@@ -761,6 +769,12 @@
       </div>
 
       <div class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+        <div class="rounded-lg bg-amber-500/10 border border-amber-400/40 px-3.5 py-2.5 text-[11px] text-amber-100 leading-relaxed flex items-start gap-2">
+          <span class="shrink-0 text-sm">🔒</span>
+          <div>
+            <strong>Nano Banana 零變形上傳順序鎖定：</strong>請務必依序貼上／上傳 <strong class="text-white">① Clay 灰模圖</strong> → <strong class="text-white">② Color ID 色塊圖</strong> → 再貼上 <strong class="text-white">③ 完整鎖定提示詞</strong>。提示詞首尾皆已寫入「1:1 像素疊合、視角/焦段/比例/開孔/按鍵/倒角零變動」硬約束與負面禁用清單。
+          </div>
+        </div>
         <!-- Step 1: Reference images -->
         <section class="space-y-2">
           <div class="flex items-center justify-between gap-2">

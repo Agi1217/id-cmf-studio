@@ -160,7 +160,8 @@ const appState = {
   pmSearch: '',
   history: [], // [{ id, imageDataUrl, resolution, aspectRatio, backgroundMode, model, createdAt, partsSnapshot, isLocalEdit, selected }]
   activeHistoryId: null,
-  comparePercent: 50
+  comparePercent: 50,
+  compareMode: 'slider' // 'slider' | 'overlay'
 };
 
 // ==================== DOM HELPERS ====================
@@ -610,8 +611,8 @@ function renderViewport() {
     baContainer.classList.toggle('checkerboard-bg', appState.backgroundMode === 'transparent');
     $('baBeforeImg').src = appState.clayPaddedDataUrl || appState.clayRawDataUrl;
     $('baAfterImg').src = appState.currentRenderDataUrl;
-    applyCompareSlider(appState.comparePercent);
-    hint.textContent = '左右拖曳分隔線檢視 3D 幾何零變形對比';
+    applyCompareMode(appState.compareMode);
+    hint.textContent = '左右拖曳分隔線或切換 50% 疊圖驗收幾何零變形';
     return;
   }
 
@@ -663,9 +664,32 @@ function renderViewport() {
   }
 }
 
+function applyCompareMode(mode) {
+  appState.compareMode = mode === 'overlay' ? 'overlay' : 'slider';
+  const isOverlay = appState.compareMode === 'overlay';
+  const afterLayer = $('baAfterLayer');
+  const divider = $('baDivider');
+  if (isOverlay) {
+    afterLayer.style.clipPath = 'inset(0 0 0 0)';
+    afterLayer.style.opacity = '0.5';
+    divider.classList.add('hidden');
+  } else {
+    afterLayer.style.opacity = '1';
+    divider.classList.remove('hidden');
+    applyCompareSlider(appState.comparePercent);
+  }
+  $('btnCompareSliderMode').className = !isOverlay
+    ? 'px-2.5 py-0.5 rounded-full font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-400/40 transition'
+    : 'px-2.5 py-0.5 rounded-full font-semibold text-slate-400 hover:text-white border border-transparent transition';
+  $('btnCompareOverlayMode').className = isOverlay
+    ? 'px-2.5 py-0.5 rounded-full font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 transition'
+    : 'px-2.5 py-0.5 rounded-full font-semibold text-slate-400 hover:text-white border border-transparent transition';
+}
+
 function applyCompareSlider(percent) {
   const clamped = Math.max(0, Math.min(100, percent));
   appState.comparePercent = clamped;
+  if (appState.compareMode === 'overlay') return;
   $('baAfterLayer').style.clipPath = `inset(0 0 0 ${clamped}%)`;
   $('baDivider').style.left = `${clamped}%`;
 }
@@ -1366,22 +1390,22 @@ async function callDirectGemini({ model, apiKey, prompt, aspectRatio, resolution
 
   const parts = [{ text: prompt }];
   const clayP = parsePart(clayImage, 'image/webp');
-  parts.push({ text: 'Reference Image 1 — Clay Geometry & Lighting Pass:' });
+  parts.push({ text: 'Reference Image 1 — MASTER Clay Geometry, Camera Angle, Scale & Micro-Detail Template (CRITICAL: output MUST match Image 1 1:1 pixel-for-pixel in angle, zoom, margins, silhouette, hinge opening, ports, keys, vents, seams, fillets, and chamfers):' });
   parts.push({ inlineData: { mimeType: clayP.mimeType, data: clayP.data } });
 
   if (colorIdImage) {
     const idP = parsePart(colorIdImage, 'image/png');
-    parts.push({ text: 'Reference Image 2 — Flat Color ID Segmentation Map:' });
+    parts.push({ text: 'Reference Image 2 — Flat Color ID Segmentation Map ONLY (maps exact regions to assigned PANTONE colors and CMF materials; NEVER bleed raw mask colors into output):' });
     parts.push({ inlineData: { mimeType: idP.mimeType, data: idP.data } });
   }
   if (prevRenderImage) {
     const prevP = parsePart(prevRenderImage, 'image/png');
-    parts.push({ text: 'Reference Image 3 — Previous Approved Render:' });
+    parts.push({ text: 'Reference Image 3 — Previous Approved Render (preserve 100% of every pixel outside the WHITE mask area identically):' });
     parts.push({ inlineData: { mimeType: prevP.mimeType, data: prevP.data } });
   }
   if (maskImage) {
     const maskP = parsePart(maskImage, 'image/png');
-    parts.push({ text: 'Reference Image 4 — Binary Edit Mask (WHITE = update, BLACK = preserve):' });
+    parts.push({ text: 'Reference Image 4 — Binary Edit Mask (WHITE #FFFFFF = ONLY region to update, BLACK #000000 = strictly frozen untouched region):' });
     parts.push({ inlineData: { mimeType: maskP.mimeType, data: maskP.data } });
   }
 
@@ -2197,10 +2221,12 @@ function initEvents() {
   });
   $('btnEyedropper').addEventListener('click', () => setEyedropperActive(!appState.eyedropperActive));
 
-  // Viewport tabs
+  // Viewport tabs & compare alignment mode
   document.querySelectorAll('.view-tab').forEach((btn) => {
     btn.addEventListener('click', () => setActiveView(btn.dataset.view));
   });
+  $('btnCompareSliderMode').addEventListener('click', () => applyCompareMode('slider'));
+  $('btnCompareOverlayMode').addEventListener('click', () => applyCompareMode('overlay'));
 
   // Error close
   $('btnCloseError').addEventListener('click', hideErrorBanner);

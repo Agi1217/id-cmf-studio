@@ -175,38 +175,70 @@ function formatPartSpecLine(part, idx) {
   const metalText = part.isMetallic ? 'Metallic alloy sheen' : 'Non-metallic dielectric surface';
 
   return (
-    `- Part ${idx + 1} [Color ID ${part.idHex}] -> "${part.name}": ` +
-    `${mat.enName} (${finishText}; ${mat.desc}). ` +
-    `Color: ${part.pantone || part.colorName || 'Custom'} (target sRGB ${part.colorHex}, ${metalText}). ` +
-    `Optical parameters: Roughness=${Number(part.roughness).toFixed(2)}, Specular=${Number(part.specular).toFixed(2)}, Anisotropy=${Number(part.anisotropy).toFixed(2)}.`
+    `- Part ${idx + 1} [Color ID ${part.idHex}] -> "${part.name}":\n` +
+    `  • Surface Craft / Texture (from Material Menu): ${mat.enName} (${finishText}; ${mat.desc}).\n` +
+    `  • Target Color (from PANTONE Picker): ${part.pantone || part.colorName || 'Custom'} (target sRGB ${part.colorHex}, ${metalText}).\n` +
+    `  • Optical Parameters: Roughness=${Number(part.roughness).toFixed(2)}, Specular=${Number(part.specular).toFixed(2)}, Anisotropy=${Number(part.anisotropy).toFixed(2)}.`
   );
 }
 
 /**
  * Full-image photorealistic CMF rendering prompt.
- * Includes the EXACT mandatory geometry & aspect-ratio lock instruction block.
+ * Hard-locked for BOTH Gemini REST API and Gemini Web (Nano Banana) to strictly preserve
+ * 100% of Clay camera angle, subject scale, framing, and every micro-detail with zero alteration.
  */
 export function buildFullRenderPrompt({ parts, aspectRatio, backgroundMode = 'studio', resolution = '2K' }) {
-  const coreLock =
+  const hardLockHeader =
+    `[CRITICAL HARD CONSTRAINT — 100% PIXEL-LOCKED CAD GEOMETRY, CAMERA, SCALE & DETAILS]\n` +
     `Output aspect ratio strictly locked to ${aspectRatio}. Maintain the exact framing, subject scale, margins, and camera perspective of the Clay reference image with zero cropping, padding distortion, or geometry stretching. ` +
     `Strictly preserve 100% of the exact 3D geometry, silhouette, fillets, parting lines, and ventilation ports. ` +
     `Map each exact solid color region from the Color ID mask to its assigned industrial CMF material, PANTONE Coated color, roughness, specular, and anisotropy values. ` +
     `Render crisp, razor-sharp CNC diamond-cut chamfer highlights where assigned. Studio softbox product photography lighting.`;
+
+  const imageRoles =
+    `REFERENCE IMAGE ROLES (FOLLOW EXACT ORDER):\n` +
+    `- Image 1 (Clay Pass — MASTER GEOMETRY & CAMERA TEMPLATE): The output MUST overlay 1:1 pixel-for-pixel onto Image 1. Lock its EXACT camera angle, elevation, azimuth, focal length, vanishing points, hinge opening angle, product position, bounding box size, and outer canvas margins.\n` +
+    `- Image 2 (Color ID Map — FLAT SEGMENTATION MASK ONLY): Defines which region receives which CMF material and PANTONE color. Never copy the raw red/green/blue/yellow/cyan/magenta mask hues into the rendered image.`;
+
+  const detailLock =
+    `MANDATORY MICRO-DETAIL PRESERVATION (ZERO REDESIGN, ZERO SIMPLIFICATION):\n` +
+    `Preserve every single physical detail visible in Image 1 without adding, deleting, moving, merging, or resizing anything:\n` +
+    `- Exact silhouette contour, overall proportions, thickness ratios, and hinge opening angle\n` +
+    `- Exact corner radii, edge fillets, CNC chamfer bevel widths, and step heights\n` +
+    `- Exact parting lines, split seams, recessed wells, and tolerance gaps\n` +
+    `- Exact keyboard key count, keycap layout, row spacing, and trackpad outline\n` +
+    `- Exact I/O port shapes, counts, and positions (USB-C, HDMI, audio jack, vents, speaker grilles, camera/sensor holes, screw bosses, feet)`;
 
   const partLines = parts.length > 0
     ? parts.map((p, i) => formatPartSpecLine(p, i)).join('\n')
     : '- Apply neutral anodized natural silver (PANTONE 877 C, #C0C2C4) industrial aluminum finish across the main chassis.';
 
   const bgInstruction = backgroundMode === 'transparent'
-    ? 'BACKGROUND: Completely isolated product cutout on a pure transparent PNG background (alpha channel = 0). No studio floor, no walls, no colored backdrop, clean razor-sharp anti-aliased silhouette edges.'
+    ? 'BACKGROUND: Completely isolated product cutout on a pure transparent PNG background (alpha channel = 0). No studio floor, no walls, no colored backdrop, clean razor-sharp anti-aliased silhouette edges matching Image 1 identically.'
     : 'BACKGROUND: Clean seamless pure white infinity studio cyclorama (#FFFFFF) with a subtle, physically grounded soft ambient occlusion contact shadow beneath the product base. No distracting props.';
 
-  const qualityLine =
-    `Target deliverable quality: ${resolution} industrial design KeyShot-grade photorealistic hero render. ` +
-    `Physically accurate micro-surface reflections, subtle edge specular falloff, accurate parting-line crevice shadows, clean high-dynamic-range studio softboxes. ` +
-    `Do NOT invent extra buttons, decals, logos, watermarks, text labels, or altered proportions. Do NOT render the Color ID red/green/blue/yellow mask colors.`;
+  const lightingLine =
+    `RENDERING QUALITY: ${resolution} KeyShot-grade photorealistic industrial design product photography. ` +
+    `Apply realistic studio softbox reflections, crisp edge specular roll-off, physically accurate micro-surface grain/brushing, and natural ambient occlusion crevices directly onto the locked Clay geometry.`;
 
-  return `${coreLock}\n\nEXACT CMF PART MAPPING:\n${partLines}\n\n${bgInstruction}\n\n${qualityLine}`;
+  const hardNegatives =
+    `HARD NEGATIVE — STRICTLY FORBIDDEN (DO NOT):\n` +
+    `- DO NOT rotate, orbit, tilt, pan, zoom in, zoom out, crop, expand, or change the camera angle or focal length from Image 1.\n` +
+    `- DO NOT change product scale, aspect ratio, position in frame, margin padding, or hinge opening angle.\n` +
+    `- DO NOT invent, remove, move, or redesign ANY port, vent, screw, seam, keycap, bezel, chamfer, fillet, button, or panel.\n` +
+    `- DO NOT hallucinate logos, brand emblems, stickers, text labels, watermarks, or glowing UI graphics.\n` +
+    `- DO NOT bleed raw Color ID flat mask colors (#FF0000, #00FF00, #0000FF, #FFFF00, #00FFFF, #FF00FF) into the final render.\n` +
+    `- Treat this strictly as a photorealistic material/relighting pass over a frozen 3D CAD Clay render — ZERO creative reinterpretation of the industrial design.`;
+
+  return [
+    hardLockHeader,
+    imageRoles,
+    detailLock,
+    `EXACT CMF PART MAPPING (APPLY COLOR & MATERIAL SEPARATELY AS LISTED):\n${partLines}`,
+    bgInstruction,
+    lightingLine,
+    hardNegatives
+  ].join('\n\n');
 }
 
 /**
@@ -220,16 +252,19 @@ export function buildLocalEditPrompt({ targetPart, allParts, aspectRatio, backgr
   const metalText = targetPart.isMetallic ? 'Metallic alloy sheen' : 'Non-metallic dielectric surface';
 
   return [
-    `LOCAL CMF MATERIAL UPDATE — STRICT MASKED EDIT.`,
-    `Output aspect ratio strictly locked to ${aspectRatio}. Maintain the exact pixel alignment, framing, subject scale, camera perspective, and background of Reference Image 3 (Previous Approved Render) with zero cropping, shifting, or geometry stretching.`,
+    `[CRITICAL HARD CONSTRAINT — LOCAL MASKED CMF UPDATE, 100% PIXEL-LOCKED GEOMETRY & CAMERA]`,
+    `Output aspect ratio strictly locked to ${aspectRatio}. Maintain exact 1:1 pixel alignment, framing, subject scale, margins, camera angle, focal length, vanishing points, and background of Reference Image 3 (Previous Approved Render) and Reference Image 1 (Clay Pass) with zero cropping, shifting, tilting, zooming, or geometry stretching.`,
     `EDIT SCOPE: Modify ONLY the pixels where Reference Image 4 (Binary Edit Mask) is pure WHITE (#FFFFFF). Preserve 100% of every BLACK (#000000) pixel identically from Reference Image 3, including lighting, reflections, neighboring parts, shadows, and background.`,
-    `UPDATED CMF SPECIFICATION FOR THE WHITE MASK REGION ("${targetPart.name}", Color ID ${targetPart.idHex}):`,
-    `- Material: ${mat.enName} (${finishText}; ${mat.desc})`,
-    `- Target Color: ${targetPart.pantone || targetPart.colorName} (sRGB ${targetPart.colorHex}, ${metalText})`,
+    `UPDATED CMF SPECIFICATION FOR THE WHITE MASK REGION ("${targetPart.name}", Color ID ${targetPart.idHex}):\n` +
+    `- Surface Craft / Texture: ${mat.enName} (${finishText}; ${mat.desc})\n` +
+    `- Target Color (PANTONE): ${targetPart.pantone || targetPart.colorName} (target sRGB ${targetPart.colorHex}, ${metalText})\n` +
     `- Optical Parameters: Roughness=${Number(targetPart.roughness).toFixed(2)}, Specular=${Number(targetPart.specular).toFixed(2)}, Anisotropy=${Number(targetPart.anisotropy).toFixed(2)}`,
     backgroundMode === 'transparent'
       ? 'Preserve the exact transparent PNG alpha channel background around the product.'
       : 'Preserve the exact seamless pure white studio sweep and contact shadows outside the white mask.',
-    `Strictly preserve 100% of the exact 3D geometry, silhouette, fillets, parting lines, and ventilation ports. Render physically seamless lighting continuity at the boundary between the updated white mask region and unchanged regions. Do NOT render the mask colors or add text/logos.`
+    `HARD NEGATIVE — STRICTLY FORBIDDEN:\n` +
+    `- DO NOT move, resize, rotate, zoom, crop, or re-frame the product or change camera angle by even 1 pixel.\n` +
+    `- DO NOT alter any geometry, fillet, chamfer, parting line, seam, keycap, vent, port, cutout, or neighboring part outside the WHITE mask.\n` +
+    `- DO NOT leak mask colors or invent logos, stickers, buttons, text, or watermarks.`
   ].join('\n\n');
 }

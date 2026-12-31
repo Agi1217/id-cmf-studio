@@ -151,19 +151,19 @@ export default async (req) => {
     }
 
     const parts = [{ text: prompt }];
-    parts.push({ text: 'Reference Image 1 — Clay Geometry & Lighting Pass (strictly lock silhouette, perspective, framing, fillets, and ports):' });
+    parts.push({ text: 'Reference Image 1 — MASTER Clay Geometry, Camera Angle, Scale & Micro-Detail Template (CRITICAL: output MUST match Image 1 1:1 pixel-for-pixel in angle, zoom, margins, silhouette, hinge opening, ports, keys, vents, seams, fillets, and chamfers):' });
     parts.push({ inlineData: { mimeType: clay.mimeType, data: clay.data } });
 
     if (colorId && colorId.data) {
-      parts.push({ text: 'Reference Image 2 — Flat Color ID Segmentation Map (exact solid color regions for CMF assignment):' });
+      parts.push({ text: 'Reference Image 2 — Flat Color ID Segmentation Map ONLY (maps exact regions to assigned PANTONE colors and CMF materials; NEVER bleed raw mask colors into output):' });
       parts.push({ inlineData: { mimeType: colorId.mimeType, data: colorId.data } });
     }
     if (prevRender && prevRender.data) {
-      parts.push({ text: 'Reference Image 3 — Previous Approved Render (preserve 100% of pixels outside the white mask area):' });
+      parts.push({ text: 'Reference Image 3 — Previous Approved Render (preserve 100% of every pixel outside the WHITE mask area identically):' });
       parts.push({ inlineData: { mimeType: prevRender.mimeType, data: prevRender.data } });
     }
     if (maskImage && maskImage.data) {
-      parts.push({ text: 'Reference Image 4 — Binary Edit Mask (WHITE #FFFFFF = region to update, BLACK #000000 = strictly untouched region):' });
+      parts.push({ text: 'Reference Image 4 — Binary Edit Mask (WHITE #FFFFFF = ONLY region to update, BLACK #000000 = strictly frozen untouched region):' });
       parts.push({ inlineData: { mimeType: maskImage.mimeType, data: maskImage.data } });
     }
 
